@@ -54,6 +54,7 @@ These are ideas to test. The data shows what happened, not why.
 - Aisle labels are unreliable (Pasta appears in all 11), so aisle results should not guide decisions.
 - There is no cost data, so profit cannot be measured.
 - August 2023 and August 2025 are partial months and are left out of the monthly chart.
+- - The dataset is synthetic (computer-generated), so the findings demonstrate the analysis method and do not describe a real business.
 
 ## How to view
 
