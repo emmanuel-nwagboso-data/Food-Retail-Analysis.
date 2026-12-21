@@ -1,490 +1,265 @@
-select version();
+-- FOOD RETAIL SALES ANALYSIS (MySQL 8)
+-- How to run:
+--   1. Run PART 1.
+--   2. If grocery_raw is empty, import your CSV: right-click grocery_raw
+--      in the left panel > Table Data Import Wizard.
+--   3. Run PART 2 onwards.
+-- The raw table is never changed or deleted.
 
-CREATE DATABASE food_retail;
+-- =========================================================
+-- PART 1: DATABASE AND RAW TABLE
+-- =========================================================
+CREATE DATABASE IF NOT EXISTS food_retail;
 USE food_retail;
 
-Create TABLE grocery_raw(
-	transaction_id INT auto_increment primary KEY,
-    customer_id INT,
-    store_name varchar(50),
+CREATE TABLE IF NOT EXISTS grocery_raw (
+    transaction_id   INT AUTO_INCREMENT PRIMARY KEY,
+    customer_id      INT,
+    store_name       VARCHAR(50),
     transaction_date DATE,
-    aisle varchar(50),
-    product_name varchar(50),
-    quantity decimal(4,1),
-    unit_price DECIMAL (8,2),
-    total_amount DECIMAL(10,2),
-    discount_amount decimal(10,2),
-    final_amount decimal(10,2),
-    loyalty_points int
-  );
-  
-  describe grocery_raw;
-  
-  select count(*) as total_rows from grocery_raw;
-  
-  select count(*) from grocery_raw;
-  select * from grocery_raw LIMIT 10;
-  
-  SELECT COUNT(*) AS blank_stores
-  from grocery_raw
-  where store_name is null or trim(store_name)='';
-  
-  -- list the stores:
-  select distinct store_name from grocery_raw order by store_name;
-  
-  -- LIST AISLES AND PRODUCTS:
-  select distinct aisle from grocery_raw order by aisle;
-  select distinct product_name from grocery_raw order by product_name;
-  
-  -- CHECK THE DATE RANGE:
-  Select min(transaction_date) as first_date,
-	 max(transaction_date) as last_date
-  from grocery_raw; 
-  
-  -- GET THE HEADLINE NUMBERS:
-  Select count(*)	as transactions,
-	count(distinct customer_id) as customers,
-    sum(final_amount) 	as revenue,
-    avg(final_amount)	as average_transaction
-    from grocery_raw;
-   
-   -- FIND THE SMALLEST AND LARGEST VALUES:
-   select min(final_amount) as lowest_final,
-		  max(final_amount) as highest_final,
-          min(unit_price) as lowest_price,
-          max(unit_price) as highest_price
-		from grocery_raw;
-        
-	-- LOOK AT THE NEGATIVE AMOUNTS 
-    select*from grocery_raw
-    where final_amount < 0
-    order by final_amount;
-    
--- COUNT HOW MANY AISLES EACH PRODUCT APPEARS IN.
-select product_name,
-	count(distinct aisle) as aisles_used
-    from grocery_raw
-    group by product_name
-    order by product_name;
-    
--- CHECK FOR DUPLICATE ROWS
-select customer_id, store_name, transaction_date, product_name,
-	quantity, unit_price, COUNT(*) as times
-from grocery_raw
-group by customer_id, store_name, transaction_date, product_name,
-	quantity, unit_price
-Having Count(*)>1;
-
--- CREATE THE CLEAN TABLE
-
-CREATE TABLE grocery_clean as
-select transaction_id,
-	customer_id,
-    coalesce(nullif(trim(store_name),''),'unknown') as store_name,
-    transaction_date,
-    aisle,
-    product_name,
-    CAST(quantity as unsigned) as quantity,
-    unit_price,
-    total_amount,
-    discount_amount,
-    final_amount,
-    loyalty_points,
-    case when discount_amount>total_amount then 1 else 0 end
-		as discount_error_flag
-	from grocery_raw;
-    
-    
-
--- ADD A PRIMARY KEY:
-alter table grocery_clean add primary key(transaction_id);
-
-
--- LET US VERIFY THE CLEANING
-select count(*) as total_rows,
-	sum(store_name='unknown')	as unknown_stores,
-    sum(discount_error_flag)	as flagged_rows
-from grocery_clean;
-
-
--- LET US BUILD THE TABLES
-
--- CREATE THE STORE TABLE:
-
-create table dim_store(
-	store_id int auto_increment primary key,
-    store_name varchar(50) not null
-);
-insert into dim_store(store_name)
-select distinct product_name from grocery_clean order by product_name;
-
- select distinct store_name from grocery_clean order by store_name;
- 
- -- CREATE THE PRODUCT TABLE:
- create table dim_product (
-	product_id INT auto_increment PRIMARY KEY, 
-    product_name varchar(50) not null
-);
-insert into dim_product (product_name)
-select distinct product_name from grocery_clean order by product_name;
-
-select distinct product_name from grocery_clean order by product_name;
-
--- CREATE THE AISLE TABLE
-create table dim_aisle(
-	aisle_id int auto_increment primary key,
-    aisle_name varchar(50) NOT NULL
+    aisle            VARCHAR(50),
+    product_name     VARCHAR(50),
+    quantity         DECIMAL(4,1),
+    unit_price       DECIMAL(8,2),
+    total_amount     DECIMAL(10,2),
+    discount_amount  DECIMAL(10,2),
+    final_amount     DECIMAL(10,2),
+    loyalty_points   INT
 );
 
-SELECT * FROM food_retail.grocery_clean;
+-- =========================================================
+-- PART 2: CHECK THE RAW DATA
+-- =========================================================
+SELECT COUNT(*) AS total_rows FROM grocery_raw;          -- expect 1980
 
+SELECT COUNT(*) AS blank_stores                          -- expect 25
+FROM grocery_raw
+WHERE store_name IS NULL OR TRIM(store_name) = '';
 
--- CREATE THE SALES(FACT) TABLE WITH JOINS:
-create table fact_sales as 
-select g.transaction_id,
-	g.customer_id,
-    s.store_id,
-    p.product_id,
-    a.aisle_id,
-    g.transaction_date,
-    g.quantity,
-    g.unit_price,
-    g.total_amount,
-    g.discount_amount,
-    g.final_amount,
-    g.loyalty_points,
-    g.discount_error_flag
-from grocery_clean g
-join dim_store s on g.store_name = s.store_name
-join dim_product p on g.product_name = p.product_name
-join dim_aisle a on g.aisle = a.aisle_name;
+SELECT MIN(transaction_date) AS first_date,
+       MAX(transaction_date) AS last_date
+FROM grocery_raw;
 
-alter table fact_sales add primary key (transaction_id);
+-- A product listed in many aisles means the aisle labels are unreliable
+SELECT product_name, COUNT(DISTINCT aisle) AS aisles_used
+FROM grocery_raw
+GROUP BY product_name
+ORDER BY product_name;
 
+-- Possible duplicate purchases
+SELECT customer_id, store_name, transaction_date, product_name,
+       quantity, unit_price, COUNT(*) AS times
+FROM grocery_raw
+GROUP BY customer_id, store_name, transaction_date, product_name,
+         quantity, unit_price
+HAVING COUNT(*) > 1;
 
--- CHECK NOTHING WAS LOST
-select count(*) from fact_sales;
-select count(*) from dim_store;
-select count(*) from dim_product;
-select count(*) from dim_aisle;
+-- =========================================================
+-- PART 3: CLEAN AND BUILD THE STAR SCHEMA
+-- =========================================================
+-- Remove earlier copies so the script can be run again
+DROP VIEW  IF EXISTS vw_sales_detail;
+DROP TABLE IF EXISTS fact_sales, dim_store, dim_product, dim_aisle, grocery_clean;
 
--- REMOVE THE BROKEN TABLES
-use food_retail;
-drop view if exists vw_sales_detail;
-drop view if exists fact_sales;
-drop view if exists dim_store;
-drop view if exists dim_aisle;
+-- Label missing stores and flag discounts bigger than the sale
+CREATE TABLE grocery_clean AS
+SELECT transaction_id, customer_id,
+       COALESCE(NULLIF(TRIM(store_name), ''), 'unknown') AS store_name,
+       transaction_date, aisle, product_name,
+       CAST(quantity AS UNSIGNED) AS quantity,
+       unit_price, total_amount, discount_amount, final_amount, loyalty_points,
+       CASE WHEN discount_amount > total_amount THEN 1 ELSE 0 END AS discount_error_flag
+FROM grocery_raw;
 
--- CHECK GROCERY_CLEAN IS HEALTHY BEFORE REBUILDING:
-select count(*) as total_rows,
-		count(distinct store_name) as stores,
-        count(distinct product_name) as products,
-        count(distinct aisle) as aisles
-from grocery_clean;
+ALTER TABLE grocery_clean ADD PRIMARY KEY (transaction_id);
 
--- RECREATE THE STORE TABLE
-create table dim_store (
-	store_id int auto_increment primary key,
-    store_name varchar(50) not null
+-- Lookup (dimension) tables: one row per store, product and aisle
+CREATE TABLE dim_store (
+    store_id INT AUTO_INCREMENT PRIMARY KEY,
+    store_name VARCHAR(50) NOT NULL
 );
-insert into dim_store(store_name)
-select distinct store_name from grocery_clean order by store_name;
+INSERT INTO dim_store (store_name)
+SELECT DISTINCT store_name FROM grocery_clean ORDER BY store_name;
 
-
-select count(*) from dim_store;
-
-use food_retail;
-drop view if exists vw_sales_detail;
-drop view if exists fact_sales;
-drop view if exists dim_store;
-drop view if exists dim_aisle;
-
-select count(*) as total_rows,
-		count(distinct store_name) as stores,
-        count(distinct product_name) as products,
-        count(distinct aisle) as aisles
-from grocery_clean;
-
-create table dim_store (
-	store_id int auto_increment primary key,
-    store_name varchar(50) not null
+CREATE TABLE dim_product (
+    product_id INT AUTO_INCREMENT PRIMARY KEY,
+    product_name VARCHAR(50) NOT NULL
 );
+INSERT INTO dim_product (product_name)
+SELECT DISTINCT product_name FROM grocery_clean ORDER BY product_name;
 
-use food_retail;
-drop view if exists vw_sales_detail;
-drop view if exists fact_sales;
-drop view if exists dim_store;
-drop view if exists dim_aisle;
-
-show tables;
-
-drop table if exists fact_sales;
-drop table if exists dim_store;
-drop table if exists dim_product;
-drop table if exists dim_aisle;
-
-show tables;
-
-create table dim_store (
-	store_id int auto_increment primary key,
-    store_name varchar(50) not null
+CREATE TABLE dim_aisle (
+    aisle_id INT AUTO_INCREMENT PRIMARY KEY,
+    aisle_name VARCHAR(50) NOT NULL
 );
-insert into dim_store(store_name)
-select distinct store_name from grocery_clean order by store_name;
+INSERT INTO dim_aisle (aisle_name)
+SELECT DISTINCT aisle FROM grocery_clean ORDER BY aisle;
 
-select count(*) from dim_store;
+-- Sales (fact) table: names are replaced by ID numbers
+CREATE TABLE fact_sales AS
+SELECT g.transaction_id, g.customer_id, s.store_id, p.product_id, a.aisle_id,
+       g.transaction_date, g.quantity, g.unit_price, g.total_amount,
+       g.discount_amount, g.final_amount, g.loyalty_points, g.discount_error_flag
+FROM grocery_clean g
+JOIN dim_store   s ON g.store_name   = s.store_name
+JOIN dim_product p ON g.product_name = p.product_name
+JOIN dim_aisle   a ON g.aisle        = a.aisle_name;
 
-show tables;
+ALTER TABLE fact_sales ADD PRIMARY KEY (transaction_id);
 
- -- CREATE THE PRODUCT TABLE:
- create table dim_product (
-	product_id INT auto_increment PRIMARY KEY, 
-    product_name varchar(50) not null
-);
-insert into dim_product (product_name)
-select distinct product_name from grocery_clean order by product_name;
+-- A view that puts the names back, to make the questions easy to query
+CREATE VIEW vw_sales_detail AS
+SELECT f.transaction_id, f.customer_id, s.store_name, p.product_name, a.aisle_name,
+       f.transaction_date, f.quantity, f.unit_price, f.total_amount,
+       f.discount_amount, f.final_amount, f.loyalty_points, f.discount_error_flag
+FROM fact_sales f
+JOIN dim_store   s ON f.store_id   = s.store_id
+JOIN dim_product p ON f.product_id = p.product_id
+JOIN dim_aisle   a ON f.aisle_id   = a.aisle_id;
 
-select count(*) from dim_product;
+SELECT COUNT(*) AS rows_after_joins FROM vw_sales_detail;  -- expect 1980
 
-show tables;
+-- =========================================================
+-- PART 4: BUSINESS QUESTIONS
+-- discount_error_flag = 0 keeps only valid transactions
+-- =========================================================
 
--- CREATE THE AISLE TABLE
-create table dim_aisle(
-	aisle_id int auto_increment primary key,
-    aisle_name varchar(50) NOT NULL
-);
-insert into dim_aisle (aisle_name)
-select distinct aisle from grocery_clean order by aisle;
+-- 1. What are the headline numbers?
+SELECT COUNT(*) AS transactions,
+       COUNT(DISTINCT customer_id) AS customers,
+       ROUND(SUM(final_amount), 2) AS revenue,
+       ROUND(AVG(final_amount), 2) AS avg_transaction_value,
+       ROUND(SUM(discount_amount), 2) AS total_discounts,
+       SUM(loyalty_points) AS total_loyalty_points
+FROM vw_sales_detail
+WHERE discount_error_flag = 0;
 
-select count(*) from dim_aisle;
+-- 2. Which stores earn the most?
+SELECT store_name, COUNT(*) AS transactions,
+       ROUND(SUM(final_amount), 2) AS revenue,
+       ROUND(AVG(final_amount), 2) AS avg_transaction_value
+FROM vw_sales_detail
+WHERE discount_error_flag = 0
+GROUP BY store_name
+ORDER BY revenue DESC;
 
+-- 3. Which products earn the most and sell the most units?
+SELECT product_name, SUM(quantity) AS units_sold,
+       ROUND(SUM(final_amount), 2) AS revenue
+FROM vw_sales_detail
+WHERE discount_error_flag = 0
+GROUP BY product_name
+ORDER BY revenue DESC;
 
--- CREATE THE SALES(FACT) TABLE WITH JOINS:
-create table fact_sales as 
-select g.transaction_id,
-	g.customer_id,
-    s.store_id,
-    p.product_id,
-    a.aisle_id,
-    g.transaction_date,
-    g.quantity,
-    g.unit_price,
-    g.total_amount,
-    g.discount_amount,
-    g.final_amount,
-    g.loyalty_points,
-    g.discount_error_flag
-from grocery_clean g
-join dim_store s on g.store_name = s.store_name
-join dim_product p on g.product_name = p.product_name
-join dim_aisle a on g.aisle = a.aisle_name;
+-- 4. Which aisles earn the most? (aisle labels are unreliable)
+SELECT aisle_name, ROUND(SUM(final_amount), 2) AS revenue, COUNT(*) AS transactions
+FROM vw_sales_detail
+WHERE discount_error_flag = 0
+GROUP BY aisle_name
+ORDER BY revenue DESC;
 
-alter table fact_sales add primary key (transaction_id);
+-- 5. How does revenue change by month? (first and last months are partial)
+SELECT DATE_FORMAT(transaction_date, '%Y-%m') AS month,
+       ROUND(SUM(final_amount), 2) AS revenue, COUNT(*) AS transactions
+FROM vw_sales_detail
+WHERE discount_error_flag = 0
+GROUP BY month
+ORDER BY month;
 
-select count(*) from fact_sales;
+-- 6. Which stores have the highest discount rate?
+SELECT store_name,
+       ROUND(SUM(discount_amount), 2) AS discount_given,
+       ROUND(SUM(discount_amount) / SUM(total_amount) * 100, 2) AS discount_rate_pct
+FROM vw_sales_detail
+WHERE discount_error_flag = 0
+GROUP BY store_name
+ORDER BY discount_rate_pct DESC;
 
-show tables;
+-- 7. Which day of the week is busiest?
+SELECT DAYNAME(transaction_date) AS weekday, COUNT(*) AS transactions,
+       ROUND(SUM(final_amount), 2) AS revenue
+FROM vw_sales_detail
+WHERE discount_error_flag = 0
+GROUP BY weekday, DAYOFWEEK(transaction_date)
+ORDER BY DAYOFWEEK(transaction_date);
 
+-- 8. How does transaction size differ by discount level?
+SELECT CASE
+         WHEN discount_amount = 0 THEN '1. No discount'
+         WHEN discount_amount / total_amount < 0.10 THEN '2. Under 10%'
+         WHEN discount_amount / total_amount < 0.25 THEN '3. 10% to under 25%'
+         ELSE '4. 25% or more'
+       END AS discount_band,
+       COUNT(*) AS transactions,
+       ROUND(AVG(total_amount), 2) AS avg_basket_before_discount
+FROM vw_sales_detail
+WHERE discount_error_flag = 0
+GROUP BY discount_band
+ORDER BY discount_band;
 
--- CREATE THE SALES(FACT) TABLE WITH JOINS:
-create view vw_sales_detail as 
-select f.transaction_id,
-	f.customer_id,
-    s.store_name,
-    p.product_name,
-    a.aisle_name,
-    f.transaction_date,
-    f.quantity,
-    f.unit_price,
-    f.total_amount,
-    f.discount_amount,
-    f.final_amount,
-    f.loyalty_points,
-    f.discount_error_flag
-from fact_sales f
-join dim_store s on f.store_id = s.store_id
-join dim_product p on f.product_id = p.product_id
-join dim_aisle a on f.aisle_id = a.aisle_id;
+-- 9. Who are the top 10 customers by spend?
+SELECT customer_id, COUNT(*) AS visits,
+       ROUND(SUM(final_amount), 2) AS total_spent,
+       SUM(loyalty_points) AS loyalty_points
+FROM vw_sales_detail
+WHERE discount_error_flag = 0
+GROUP BY customer_id
+ORDER BY total_spent DESC
+LIMIT 10;
 
-select*from vw_sales_detail;
+-- 10. How many customers are one-time and how many are repeat?
+SELECT CASE WHEN visits = 1 THEN 'one-time' ELSE 'repeat' END AS customer_type,
+       COUNT(*) AS customers
+FROM (SELECT customer_id, COUNT(*) AS visits
+      FROM vw_sales_detail
+      WHERE discount_error_flag = 0
+      GROUP BY customer_id) AS t
+GROUP BY customer_type;
 
-show tables;
+-- 11. What is the month-on-month revenue growth?
+WITH monthly AS (
+    SELECT DATE_FORMAT(transaction_date, '%Y-%m') AS month,
+           SUM(final_amount) AS revenue
+    FROM vw_sales_detail
+    WHERE discount_error_flag = 0
+    GROUP BY month
+)
+SELECT month, ROUND(revenue, 2) AS revenue,
+       ROUND(LAG(revenue) OVER (ORDER BY month), 2) AS previous_month,
+       ROUND((revenue - LAG(revenue) OVER (ORDER BY month))
+             / LAG(revenue) OVER (ORDER BY month) * 100, 1) AS growth_pct
+FROM monthly
+ORDER BY month;
 
+-- 12. What are the top 3 products in each store?
+WITH ranked AS (
+    SELECT store_name, product_name,
+           ROUND(SUM(final_amount), 2) AS revenue,
+           RANK() OVER (PARTITION BY store_name ORDER BY SUM(final_amount) DESC) AS rnk
+    FROM vw_sales_detail
+    WHERE discount_error_flag = 0
+    GROUP BY store_name, product_name
+)
+SELECT store_name, product_name, revenue, rnk
+FROM ranked
+WHERE rnk <= 3
+ORDER BY store_name, rnk;
 
+-- 13. What is the running (cumulative) revenue by month?
+WITH monthly AS (
+    SELECT DATE_FORMAT(transaction_date, '%Y-%m') AS month,
+           SUM(final_amount) AS revenue
+    FROM vw_sales_detail
+    WHERE discount_error_flag = 0
+    GROUP BY month
+)
+SELECT month, ROUND(revenue, 2) AS revenue,
+       ROUND(SUM(revenue) OVER (ORDER BY month), 2) AS running_total
+FROM monthly
+ORDER BY month;
 
-drop view if exists vw_sales_deatil;
-
-show tables;
-
-select*from vw_sales_detail;
-
-
-select count(*) from vw_sales_detail;
-
-
-show tables;
-
-SELECT * FROM vw_sales_detail;
-
--- BUSINESS QUESTION
-
-
--- 1. WHAT ARE THE HEADLINE NUMBER?
-select count(*) 		as transactios,
-	count(distinct customer_id) as customers,
-    round(sum(final_amount),2) as revenue,
-    round(avg(final_amount),2) as avg_transaction_value,
-    round(sum(discount_amount),2) as total_discounts,
-    sum(loyalty_points) as total_loyalty_points
-from vw_sales_detail
-where discount_error_flag=0;
-
--- 2. WHICH STORE EARN THE MOST ?
-
-select store_name,
-	count(*) 	as transactions,
-    round(sum(final_amount),2) as revenue,
-    round(avg(final_amount),2) as avg_trandaction_value
-from vw_sales_detail
-where discount_error_flag=0
-group by store_name
-order by revenue desc;
-
--- 3. Which products earn the most , and which sells the most units?
-
-select product_name,
-	sum(quantity) as units_sold,
-    round(sum(final_amount),2) as revenue
-from vw_sales_detail
-where discount_error_flag=0
-group by product_name
-order by revenue desc;
-
--- 4. WHICH AISLES EARN THE MOST?
-select aisle_name,
-	round(sum(final_amount),2) as revenue,
-    count(*) as transactions
-from vw_sales_detail
-where discount_error_flag=0
-group by aisle_name
-order by revenue desc;
-
--- 5 HOW DOES REVENUE CHNAGE BY MONTH?
-select date_format(transaction_date, '%Y-%m') as month,
-	round(sum(final_amount),2) 	as revenue,
-    count(*) 	as transactions
-from vw_sales_detail
-where discount_error_flag=0
-group by month
-order by month limit 10;
-
--- 6. WHICH STORES GIVE THE BIGGEST DISCOUNTS( AS A PERCENTAGE OF SALES)? CONDITIONS AND SEGMENTS
-
-select store_name,
-	round(sum(discount_amount),2) as discount_given,
-    round(sum(discount_amount) / sum(total_amount)*100,2)
-		as discount_rate_pct
-from vw_sales_detail
-where discount_error_flag=0
-group by store_name
-order by discount_rate_pct desc;
-
--- 7. WHICH DAY OF THE WEAK IS BUSIEST?
-select dayname(transaction_date) as weekday,
-	count(*) as transactions,
-    round(Sum(final_amount),2) as revenue
-from vw_sales_detail
-where discount_error_flag=0
-group by weekday, dayofweek(transaction_date)
-order by dayofweek(transaction_date);
-
--- 8 HOW DO DISCOUNT LEVELS AFFECT THE SIZE OF A TRANSACTION?
-select case 
-			when discount_amount =0 then '1. No discount'
-            when discount_amount / total_amount < 0.10 then '2. under 10%'
-            when discount_amount/ total_amount < 0.25 then '3. 10% to 25%'
-            else '4. over 25%'
-		end as discount_band,
-        count(*)					as transactions,
-        round(avg(total_amount),2) as avg_basket_before_discount
-	from vw_sales_detail
-    where discount_error_flag=0
-    group by discount_band
-    order by discount_band;
-    
-    -- 9. WHO ARE THE TOP 10 CUSTOMERS BY SPEND?
-    select customer_id,
-			count(*)		as visits,
-            round(sum(final_amount),2) as total_spent,
-            sum(loyalty_points)		as loyalty_points
-	from vw_sales_detail
-    where discount_error_flag =0
-    group by customer_id
-    order by total_spent desc
-    limit 10;
-    
-    -- 10. HOW MANY CUSTOMERS ARE ONE TIME AND HOW MANY ARE REPEAT?
-    select case when visits = 1 then 'one-time' else 'repeat' end
-				as customer_type,
-                count(*) as customers
-		from (select customer_id, count(*) as visits
-				from vw_sales_detail
-                where discount_error_flag =0
-                group by customer_id) as t
-		group by customer_type;
-	
-    -- 11. WHAT IS THE MONTH_ON_MONTH REVENUE GROWTH?
-    With monthly as (
-			select date_format(transaction_date, '%Y-%m') as month,
-					sum(final_amount) as revenue
-				from vw_sales_detail
-                where discount_error_flag=0
-                group by month
-			)
-            select month,
-					round(revenue,2) as revenue,
-                    round(lag(revenue) over (order by month),2) as previous_month,
-                    round((revenue-lag(revenue) over (order by month))
-							/lag(revenue) over (order by month) * 100, 1)
-                            as growth_pct
-					from monthly
-                    order by month;
-                    
--- 12. WHAT ARE THE TOP 3 PRODUCTS IN EACH STORE?
-		with ranked as (
-			select store_name,
-					product_name,
-                    round(sum(final_amount),2) as revenue,
-                    rank() over (partition by store_name
-								order by sum(final_amount) desc) as rnk
-		from vw_sales_detail
-        where discount_error_flag=0
-        group by store_name, product_name
-	)
-    select store_name, product_name, revenue, rnk
-    from ranked
-    where rnk <= 3
-    order by store_name, rnk;
-    
-    -- 13. WHAT IS THE RUNNING(CUMULATIVE) REVENUE BY MONTH?
-    with monthly as (
-			select date_format(transaction_date, '%Y-%M') AS MONTH,
-				sum(final_amount) as revenue
-			from vw_sales_detail
-            where discount_error_flag = 0
-            group by month
-		)
-        select month,
-				round(revenue,2) as revenue,
-                round(sum(revenue) over (order by month),2) as running_total
-			from monthly
-            order by month;
-            
--- 14. HOW MUCH DID THE 13 FLAGGED ROWS DISTORT THE PICTURE?
-		select discount_error_flag,
-			count(*)					as rows_count,
-            round(sum(final_amount),2) as final_amount_sum
-		from vw_sales_detail
-        group by discount_error_flag;
-        
-        show databases;
+-- 14. How much do the flagged rows affect the picture?
+SELECT discount_error_flag, COUNT(*) AS rows_count,
+       ROUND(SUM(final_amount), 2) AS final_amount_sum
+FROM vw_sales_detail
+GROUP BY discount_error_flag;
