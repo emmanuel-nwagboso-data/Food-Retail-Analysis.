@@ -1,4 +1,4 @@
-# Food Retail Sales Analysis.
+
 # Food Retail Sales Analysis: Stores, Products, Discounts and Repeat Customers
 
 An analysis of 1,980 grocery transactions using **MySQL** and **Power BI**, showing where sales come from and what a retail manager could test next.
