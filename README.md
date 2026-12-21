@@ -58,4 +58,4 @@ These are ideas to test. The data shows what happened, not why.
 
 ## How to view
 
-Open the `.pbix` file in Power BI Desktop. The queries are in the `.sql` file, written for MySQL 8.
+Open the `.pbix` file in Power BI Desktop. To rebuild the data in MySQL 8, run Part 1 of the `.sql` script, import `grocery_chain_data.csv` into `grocery_raw`, then run the rest.
